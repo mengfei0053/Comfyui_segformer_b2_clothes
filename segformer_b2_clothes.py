@@ -13,10 +13,10 @@ import torch
 
 
 # 指定本地分割模型文件夹的路径
-model_folder_path = os.path.join(folder_paths.models_dir,"segformer_b2_clothes")
+model_folder_path = os.path.join(folder_paths.models_dir, "checkpoints", "segformer_b2_clothes")
 
 processor = SegformerImageProcessor.from_pretrained(model_folder_path)
-model = AutoModelForSemanticSegmentation.from_pretrained(model_folder_path)
+model = AutoModelForSemanticSegmentation.from_pretrained(model_folder_path).eval()
 
 def tensor2pil(image):
     return Image.fromarray(np.clip(255. * image.cpu().numpy().squeeze(), 0, 255).astype(np.uint8))
@@ -30,7 +30,11 @@ def get_segmentation(tensor_image):
     cloth = tensor2pil(tensor_image)
     # 预处理和预测
     inputs = processor(images=cloth, return_tensors="pt")
-    outputs = model(**inputs)
+    if torch.cuda.is_available():
+        inputs = {k: v.to("cuda") for k, v in inputs.items()}
+        model.to("cuda")
+    with torch.no_grad():
+        outputs = model(**inputs)
     logits = outputs.logits.cpu()
     upsampled_logits = nn.functional.interpolate(logits, size=cloth.size[::-1], mode="bilinear", align_corners=False)
     pred_seg = upsampled_logits.argmax(dim=1)[0].numpy()
